@@ -10,15 +10,44 @@ DSH 工作状态联动。
 
 ## 当前版本
 
-当前推荐版本：**v1.0.7**。
+当前推荐版本：**v1.1.0**。
 
-本版重点完成动作衔接、连续移动、左右踱步一致性、错误反应和彩蛋文案优化，并补齐离线预览与运行时回归测试。
+本版在 v1.0.7 的动作与稳定性优化之上，新增 **DSH 窗口内 / 整个桌面** 两种显示模式，
+并可在 DSH 的插件配置页中直接切换。
 
-完整的 **原版 v1.0.1 → v1.0.7** 变化、逐版本记录和 GitHub 发布建议见 [CHANGELOG.md](CHANGELOG.md)。
+完整的 **原版 v1.0.1 → v1.1.0** 变化、逐版本记录和 GitHub 发布建议见 [CHANGELOG.md](CHANGELOG.md)。
 
-**升级：** 替换插件目录后重载插件或重启 DSH，再刷新页面，使服务端素材缓存与客户端一同更新。
+**升级：** 替换插件目录后运行 `npm install`，再重载插件或重启 DSH，并刷新页面。
+`electron` 是可选依赖；只用 DSH 窗口模式时不安装也能正常运行。
 
 **验证：** 运行 `npm test`。测试使用实际客户端代码与模拟时钟、网络、React hooks 和 DOM；这些检查不替代浏览器视觉检查或 DSH 实机联调。
+
+## 显示模式
+
+在侧栏打开 **插件 → @local/nuozi-pet → nuozi-pet → 配置**，打开 **宠物显示模式**，
+将开关切换到 **整个桌面** 后保存。设置会写入当前 profile 并立即生效，无需重启 DSH。
+
+| 模式 | 行为 |
+|---|---|
+| `dsh` | 糯籽留在 DSH Web GUI 窗口内，可拖动、踱步和互动 |
+| `desktop` | 糯籽进入独立原生窗口：无边框、透明、始终置顶、不进任务栏；可在整个桌面上拖动和踱步 |
+
+桌面载体基于并适配自 [@acane117 的 PR #1](https://github.com/JP-Shi/nuozi-pet-ustc/pull/1)。
+桌面模式使用可选的 Electron 运行时。若插件目录尚未安装依赖，在插件目录运行：
+
+```sh
+npm install
+```
+
+桌面载体默认穿透鼠标，光标移到角色身上时才接收输入；角色周围只保留少量透明留白。
+右键糯籽可以调整大小、切换是否总在最前、回到右下角，或切回 DSH 窗口模式。
+位置与缩放保存在 Electron 的 `userData/nuozi-desktop-pet.json` 中。
+
+也可以手动启动桌面载体进行调试：
+
+```sh
+NUOZI_DSH_BASE=http://127.0.0.1:3080 npm run desktop
+```
 
 ## 状态联动语义
 
@@ -75,6 +104,7 @@ DSH 工作状态联动。
 - **光标聚焦在输入框时**（Agent 空闲前提下）：糯籽切换为站立抬蹄观察陪你，
   焦点离开输入框（含切换窗口）立即恢复；发送成功会先挥手迎接
 - `prefers-reduced-motion` 时关闭散步/抖动
+- DSH 窗口内右键糯籽可直接切换显示模式；桌面模式下拖动移动的是原生窗口本身，滚轮缩放，右键打开模式与大小菜单
 
 ## 配置（profile `cordis.patch.yml` 中 `nuozi-pet` 条目的 `config`）
 
@@ -84,16 +114,19 @@ DSH 工作状态联动。
 | `dadChance` | `0.15` | 空闲随机彩蛋的每次检查触发概率 |
 | `dadCheckIntervalMs` | `30000` | 空闲彩蛋检查间隔（毫秒） |
 | `errorHoldMs` | `3200` | 「握草」持续时间（毫秒） |
+| `mode` | `dsh` | `dsh` = DSH 窗口内，`desktop` = 整个桌面；可在插件配置页即时切换 |
 
 ## 结构
 
 - `index.js` — 宿主半：监听 Cordis 事件维护工作状态机；注册
-  `GET /nuozi-pet/state`（no-store 快照）与 `/nuozi-pet/assets/*`
-  （白名单、ETag、immutable 缓存）。
-- `client.js` — 客户端半：注册 `shell.overlay` Slot，精灵动画（rAF 直写
-  background-position）、状态机节拍（100ms）、拖拽与彩蛋逻辑；每秒轮询宿主快照。
+  `GET /nuozi-pet/state`（no-store 快照）、`POST /nuozi-pet/mode` 与
+  `/nuozi-pet/assets/*`（白名单、ETag、immutable 缓存）；按模式启动/停止桌面载体。
+- `client.js` — 客户端半：注册 `shell.overlay` Slot 与 `plugins.row.config`
+  配置页，精灵动画（rAF 直写 background-position）、状态机节拍（100ms）、拖拽与彩蛋逻辑；
+  每秒轮询宿主快照，并向桌面载体暴露共享图集词表。
+- `desktop/` — Electron 桌面载体：透明置顶窗口、逐像素点击穿透、拖动、踱步、缩放和位置记忆。
 - `preview.html` — 调用 `client.js` 共享播放器的离线动作预览。
-- `tests/runtime.test.mjs` — 无额外依赖的 Node 回归测试。
+- `tests/runtime.test.mjs` — Node 回归测试，覆盖共享词表、模式 schema、载体解析与运行时行为。
 - `assets/` — `atlas.png`（1536×2288, 8×11）＋ `grass.png`（握草关键帧）＋
   `dad-0..5.png`（空闲彩蛋 6 帧，已底对齐归一化画布）。
 - `cordis.patch.yml` — bundle 注册片段：把该 `- insert` 条目并入你 profile 的

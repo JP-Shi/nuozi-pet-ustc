@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { Config, findElectron, modeFromConfig, normalizeMode } from '../index.js';
 
 // Tests call the production player and I/O helpers. No browser or React install
 // is needed, and no alternate animation implementation is used in the harness.
@@ -139,6 +142,52 @@ test('the current eight-frame timings and atlas geometry remain unchanged', asyn
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
   assert.equal(png.readUInt32BE(16), 192 * 8);
   assert.equal(png.readUInt32BE(20), 208 * 11);
+});
+
+test('the desktop carrier shares the production atlas vocabulary and frame sampler', () => {
+  const { plugin } = runtime();
+  const vocabulary = plugin.vocabulary;
+  assert.ok(vocabulary, 'client.js exposes the desktop vocabulary');
+  assert.equal(vocabulary.cellW, 192);
+  assert.equal(vocabulary.cellH, 208);
+  assert.equal(vocabulary.atlasW, 1536);
+  assert.equal(vocabulary.atlasH, 2288);
+  assert.equal(vocabulary.loop.runningLeft.mirror, true);
+  assert.equal(vocabulary.loop.runningLeft.row, vocabulary.loop.runningRight.row);
+  assert.equal(vocabulary.sampleFrame(vocabulary.loop.failed, 0, true), 0);
+  assert.equal(vocabulary.sampleFrame(vocabulary.loop.failed, 10_000, true), 7);
+  assert.equal(vocabulary.sampleFrame(vocabulary.loop.waving, vocabulary.loopTotalMs(vocabulary.loop.waving), false), 0);
+  assert.equal(vocabulary.staging.grassMs, 1100);
+});
+
+test('the plugin registers a row configuration page and a volatile mode schema', () => {
+  const { plugin } = runtime();
+  const registrations = new Map();
+  plugin.apply({
+    slots: {
+      inject(_name, register) { register(); },
+      register(metadata, component) { registrations.set(metadata.name + ':' + (metadata.key ?? metadata.id), component); },
+    },
+    locale: { register() { return () => {}; } },
+    effect(fn) { return fn(); },
+  });
+  assert.equal(typeof registrations.get('plugins.row.config:@local/nuozi-pet#nuozi-pet'), 'function');
+  assert.equal(typeof registrations.get('shell.overlay:nuozi-pet'), 'function');
+  assert.equal(modeFromConfig(Config({ mode: 'desktop' })), 'desktop');
+  assert.equal(modeFromConfig(Config({})), 'dsh');
+  assert.equal(normalizeMode('unexpected'), 'dsh');
+});
+
+test('Electron resolution fails clearly when the optional runtime is absent', async () => {
+  const empty = await mkdtemp(join(tmpdir(), 'nuozi-no-electron-'));
+  const previous = process.env.NUOZI_ELECTRON_PATH;
+  delete process.env.NUOZI_ELECTRON_PATH;
+  try {
+    await assert.rejects(findElectron(empty), /electron-not-installed/);
+  } finally {
+    if (previous !== undefined) process.env.NUOZI_ELECTRON_PATH = previous;
+    await rm(empty, { recursive: true, force: true });
+  }
 });
 
 test('atlas requests use a versioned URL instead of reusing the old immutable cache key', (t) => {
@@ -496,7 +545,14 @@ async function mountedPet() {
   const stored = new Map();
   h.window.localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) };
   let Component;
-  h.plugin.apply({ slots: { inject(name, register) { register(); }, register(metadata, component) { Component = component; } } });
+  h.plugin.apply({
+    slots: {
+      inject(name, register) { register(); },
+      register(metadata, component) { if (metadata.name === 'shell.overlay') Component = component; },
+    },
+    locale: { register() { return () => {}; } },
+    effect(fn) { return fn(); },
+  });
   assert.equal(typeof Component, 'function', 'the production shell slot supplies the component');
   renderer.mount(Component);
   await flush(); h.paintAt(0); await flush();

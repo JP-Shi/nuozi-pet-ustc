@@ -190,6 +190,17 @@ window.__ModuleLoader__.load({
 			'.nuozi-pet-stage[data-mode="error"] { animation: nuozi-pet-shake .5s ease-in-out 2; }',
 			'@keyframes nuozi-pet-shake { 0%,100% { translate: 0 0; } 25% { translate: -4px 0; }',
 			'  55% { translate: 4px 0; } 80% { translate: -2px 0; } }',
+			'.nuozi-pet-mode-menu { position: absolute; right: 0; bottom: calc(100% + 10px);',
+			'  min-width: 168px; padding: 8px; border-radius: 10px; background: #fff; color: #333;',
+			'  border: 1px solid rgba(0,0,0,.12); box-shadow: 0 8px 24px rgba(0,0,0,.18);',
+			'  cursor: default; filter: none; }',
+			'.nuozi-pet-mode-menu-title { padding: 2px 6px 6px; font-size: 11px; opacity: .6; }',
+			'.nuozi-pet-mode-menu button { display: block; width: 100%; padding: 7px 9px;',
+			'  border: 0; border-radius: 6px; background: transparent; color: inherit;',
+			'  text-align: left; cursor: pointer; font: inherit; font-size: 13px; }',
+			'.nuozi-pet-mode-menu button:hover { background: rgba(99,102,241,.1); }',
+			'.nuozi-pet-mode-menu button[aria-checked="true"] { color: #4f46e5; font-weight: 600; }',
+			'.nuozi-pet-mode-menu-status { padding: 6px; font-size: 11px; line-height: 1.4; opacity: .7; }',
 			'@media (prefers-reduced-motion: reduce) {',
 			'  .nuozi-pet-stage[data-mode="error"] { animation: none; } }',
 		].join('\n');
@@ -548,8 +559,127 @@ window.__ModuleLoader__.load({
 			}), [spriteRef, stageRef, machineRef, posRef, slotsRef, scale, petW, petH, setPaint, clock, assetsRef]);
 		}
 
+		const SETTINGS_NS = 'nuoziPetSettings';
+		const SETTINGS_EN = {
+			summary: 'Choose whether Nuozi lives inside the DSH window or on the whole desktop.',
+			title: 'Pet display mode',
+			description: 'DSH mode keeps Nuozi inside this window. Desktop mode starts a transparent, always-on-top native window that can roam across the whole desktop.',
+			dsh: 'DSH window',
+			desktop: 'Whole desktop',
+			switchLabel: 'Use the desktop-wide pet window',
+			save: 'Save',
+			saving: 'Saving...',
+			saved: 'Saved. The pet switched modes.',
+			saveFailed: 'Could not save the mode. Please try again.',
+			unavailable: 'This plugin is not loaded, so its mode cannot be configured right now.',
+			starting: 'The desktop carrier is starting. The DSH pet remains visible until it is ready.',
+			ready: 'The desktop carrier is running.',
+			electronMissing: 'Desktop mode needs the optional Electron runtime. Run npm install in the plugin directory, then save again.',
+			desktopFailed: 'The desktop carrier could not start. The DSH pet remains visible; check the plugin log for details.',
+		};
+		const SETTINGS_ZH = {
+			summary: '选择糯籽活动在 DSH 窗口内，还是整个桌面。',
+			title: '宠物显示模式',
+			description: 'DSH 模式让糯籽留在当前窗口内；桌面模式会启动一个透明、置顶的原生窗口，让糯籽在整个桌面上活动。',
+			dsh: 'DSH 窗口内',
+			desktop: '整个桌面',
+			switchLabel: '使用桌面全局宠物窗口',
+			save: '保存',
+			saving: '保存中...',
+			saved: '已保存，糯籽已切换模式。',
+			saveFailed: '保存失败，请重试。',
+			unavailable: '插件当前未加载，暂时无法配置显示模式。',
+			starting: '桌面载体正在启动，启动完成前仍显示 DSH 窗口内的糯籽。',
+			ready: '桌面载体正在运行。',
+			electronMissing: '桌面模式需要可选的 Electron 运行时。请在插件目录运行 npm install 后再保存。',
+			desktopFailed: '桌面载体启动失败，当前仍显示 DSH 窗口内的糯籽；请查看插件日志。',
+		};
+
+		function NuoziSettings({ t, view, form }) {
+			if (view === 'summary') return t('summary');
+			const current = form?.state?.value?.mode ?? form?.state?.base?.mode ?? 'dsh';
+			const [desktop, setDesktop] = React.useState(current === 'desktop');
+			const [saving, setSaving] = React.useState(false);
+			const [message, setMessage] = React.useState('');
+			const [status, setStatus] = React.useState(null);
+			React.useEffect(() => {
+				let alive = true;
+				fetch('/nuozi-pet/state', { cache: 'no-store' })
+					.then((response) => response.ok ? response.json() : null)
+					.then((next) => { if (alive) setStatus(next); })
+					.catch(() => {});
+				return () => { alive = false; };
+			}, []);
+			if (!form) return h('p', null, t('unavailable'));
+
+			const dirty = (desktop ? 'desktop' : 'dsh') !== current;
+			const save = async () => {
+				setSaving(true);
+				setMessage('');
+				try {
+					await form.mutate([{ op: 'set', path: ['mode'], value: desktop ? 'desktop' : 'dsh' }], form.state.revision);
+					setMessage(t('saved'));
+					const response = await fetch('/nuozi-pet/state', { cache: 'no-store' });
+					if (response.ok) setStatus(await response.json());
+				} catch {
+					setMessage(t('saveFailed'));
+				} finally {
+					setSaving(false);
+				}
+			};
+			const error = String(status?.cfg?.desktopError ?? '');
+			const hint = !desktop ? t('description')
+				: error.includes('electron') ? t('electronMissing')
+					: status?.cfg?.desktopReady ? t('ready') : t('starting');
+
+			return h('section', { className: 'nuozi-pet-settings' },
+				h('style', null, SETTINGS_CSS),
+				h('h4', null, t('title')),
+				h('p', { className: 'nuozi-pet-settings-description' }, t('description')),
+				h('label', { className: 'nuozi-pet-settings-switch' },
+					h('input', {
+						type: 'checkbox', role: 'switch', checked: desktop,
+						onChange: (event) => setDesktop(event.target.checked), disabled: saving,
+					}),
+					h('span', { className: 'nuozi-pet-settings-track', 'aria-hidden': 'true' },
+						h('span', { className: 'nuozi-pet-settings-thumb' }),
+					),
+					h('span', null, t('switchLabel')),
+				),
+				h('div', { className: 'nuozi-pet-settings-modes' },
+					h('span', { className: !desktop ? 'is-active' : '' }, t('dsh')),
+					h('span', { className: desktop ? 'is-active' : '' }, t('desktop')),
+				),
+				h('p', { className: 'nuozi-pet-settings-hint' }, hint),
+				h('div', { className: 'nuozi-pet-settings-actions' },
+					h('button', { type: 'button', onClick: save, disabled: !dirty || saving }, saving ? t('saving') : t('save')),
+					message ? h('span', { role: 'status' }, message) : null,
+				),
+			);
+		}
+
+		const SETTINGS_CSS = `
+.nuozi-pet-settings { display: grid; gap: 14px; max-width: 720px; }
+.nuozi-pet-settings h4 { margin: 0; font-size: 15px; }
+.nuozi-pet-settings-description, .nuozi-pet-settings-hint { margin: 0; line-height: 1.6; opacity: .78; font-size: 13px; }
+.nuozi-pet-settings-switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; }
+.nuozi-pet-settings-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.nuozi-pet-settings-track { position: relative; width: 40px; height: 22px; border-radius: 999px; background: color-mix(in srgb, currentColor 22%, transparent); transition: background .15s ease; flex: none; }
+.nuozi-pet-settings-thumb { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: currentColor; transition: transform .15s ease; }
+.nuozi-pet-settings-switch input:checked + .nuozi-pet-settings-track { background: #6366f1; }
+.nuozi-pet-settings-switch input:checked + .nuozi-pet-settings-track .nuozi-pet-settings-thumb { transform: translateX(18px); background: white; }
+.nuozi-pet-settings-switch input:focus-visible + .nuozi-pet-settings-track { outline: 2px solid #6366f1; outline-offset: 3px; }
+.nuozi-pet-settings-switch input:disabled + .nuozi-pet-settings-track { opacity: .55; }
+.nuozi-pet-settings-modes { display: flex; gap: 8px; flex-wrap: wrap; }
+.nuozi-pet-settings-modes span { padding: 5px 10px; border-radius: 999px; font-size: 12px; opacity: .62; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.nuozi-pet-settings-modes span.is-active { opacity: 1; border-color: #6366f1; color: #6366f1; }
+.nuozi-pet-settings-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.nuozi-pet-settings-actions button { padding: 7px 14px; border-radius: 8px; border: 1px solid #6366f1; background: #6366f1; color: white; cursor: pointer; }
+.nuozi-pet-settings-actions button:disabled { opacity: .45; cursor: default; }
+`;
+
 		function NuoziPet() {
-			const [cfg, setCfg] = React.useState({ scale: 0.55, dadChance: 0.15, dadCheckIntervalMs: 30000, errorHoldMs: 3200 });
+			const [cfg, setCfg] = React.useState({ scale: 0.55, dadChance: 0.15, dadCheckIntervalMs: 30000, errorHoldMs: 3200, mode: 'dsh', desktopReady: false, desktopError: null });
 			const scale = cfg.scale;
 			const petW = Math.round(CELL_W * scale);
 			const petH = Math.round(CELL_H * scale);
@@ -575,6 +705,8 @@ window.__ModuleLoader__.load({
 			const machineRef = React.useRef({ phase: 'idle', until: 0, data: { nextWave: clock.now() + rand(9000, 22000) } });
 			const eggCheckRef = React.useRef(0);
 			const [paint, setPaint] = React.useState({ mode: 'idle', bubble: null });
+			const [modeMenuOpen, setModeMenuOpen] = React.useState(false);
+			const [modeMenuError, setModeMenuError] = React.useState('');
 			const posRef = React.useRef(null);
 			const slotsRef = React.useRef({ base: null });
 
@@ -617,7 +749,7 @@ window.__ModuleLoader__.load({
 					const host = hostRef.current;
 					const hostNow = Number.isFinite(host?.now)
 						? host.now + Math.max(0, wallNow - (host.receivedAt ?? wallNow)) : wallNow;
-					if (host?.cfg && ['scale', 'dadChance', 'dadCheckIntervalMs', 'errorHoldMs'].some(
+					if (host?.cfg && ['scale', 'dadChance', 'dadCheckIntervalMs', 'errorHoldMs', 'mode', 'desktopReady', 'desktopError'].some(
 						(key) => host.cfg[key] !== undefined && host.cfg[key] !== cfg[key])) {
 						setCfg((prev) => ({ ...prev, ...host.cfg }));
 					}
@@ -855,6 +987,27 @@ window.__ModuleLoader__.load({
 					data: { base: m.data.base ?? 'idle', started: now } };
 			};
 
+			const onContextMenu = (event) => {
+				event.preventDefault();
+				setModeMenuError('');
+				setModeMenuOpen((open) => !open);
+			};
+
+			const chooseMode = async (mode) => {
+				setModeMenuError('');
+				try {
+					const response = await fetch('/nuozi-pet/mode', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ mode }),
+					});
+					if (!response.ok) throw new Error(String(response.status));
+					setModeMenuOpen(false);
+				} catch {
+					setModeMenuError('切换失败，请在插件配置页重试');
+				}
+			};
+
 			// Main atlas decode gates first paint; optional assets become usable
 			// independently and have a finite load deadline.
 			const [ready, setReady] = React.useState(false);
@@ -876,7 +1029,7 @@ window.__ModuleLoader__.load({
 				load();
 				return () => { alive = false; window.clearTimeout(retry); };
 			}, []);
-			if (!ready) return null;
+			if (!ready || (cfg.mode === 'desktop' && cfg.desktopReady)) return null;
 
 			const stagePos = posRef.current ?? { x: window.innerWidth - petW - 26, y: window.innerHeight - petH - 14 };
 			const stageStyle = {
@@ -893,24 +1046,54 @@ window.__ModuleLoader__.load({
 					className: 'nuozi-pet-stage',
 					style: stageStyle,
 					'data-mode': paint.mode,
-					title: '糯籽（拖动移动 · 双击跳跃）',
+					title: '糯籽（拖动移动 · 双击跳跃 · 右键切换模式）',
 					onPointerDown,
 					onDoubleClick,
+					onContextMenu,
 				},
 					paint.bubble ? h('div', { className: 'nuozi-pet-bubble', key: paint.bubble }, paint.bubble) : null,
 					h('div', { ref: spriteRef, className: 'nuozi-pet-sprite', 'aria-hidden': 'true' }),
+					modeMenuOpen ? h('div', {
+						className: 'nuozi-pet-mode-menu',
+						onPointerDown: (event) => event.stopPropagation(),
+						onDoubleClick: (event) => event.stopPropagation(),
+						onContextMenu: (event) => { event.preventDefault(); event.stopPropagation(); },
+					},
+						h('div', { className: 'nuozi-pet-mode-menu-title' }, '显示模式'),
+						h('button', {
+							type: 'button', role: 'menuitemradio', 'aria-checked': cfg.mode !== 'desktop',
+							onClick: () => { void chooseMode('dsh'); },
+						}, 'DSH 窗口内'),
+						h('button', {
+							type: 'button', role: 'menuitemradio', 'aria-checked': cfg.mode === 'desktop',
+							onClick: () => { void chooseMode('desktop'); },
+						}, '整个桌面'),
+						modeMenuError ? h('div', { className: 'nuozi-pet-mode-menu-status' }, modeMenuError) : null,
+						cfg.mode === 'desktop' && cfg.desktopError ? h('div', { className: 'nuozi-pet-mode-menu-status' }, cfg.desktopError) : null,
+					) : null,
 				),
 			);
 		}
 
 		return {
-			inject: ['slots'],
+			inject: ['slots', 'locale'],
 			motion: { startPlayer, createClock, LOOP, loopTotalMs, buildLookSweep, ASSET_VERSION,
 				GRASS_MS, DAD_SEQ_MS, DAD_HOLD_MS, preloadAssets, startHostPolling },
+			vocabulary: {
+				cellW: CELL_W, cellH: CELL_H, atlasW: ATLAS_W, atlasH: ATLAS_H,
+				row: ROW, loop: LOOP, look: LOOK_FRAMES,
+				sampleFrame, loopTotalMs,
+				staging: { grassMs: GRASS_MS },
+			},
 			apply(ctx) {
+				ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh: SETTINGS_ZH, en: SETTINGS_EN }), 'nuozi-pet: settings dictionaries');
 				ctx.slots.inject('shell.overlay', () => ctx.slots.register(
 					{ name: 'shell.overlay', id: 'nuozi-pet', order: 80, label: '糯籽 pet' },
 					NuoziPet,
+				));
+				ctx.slots.inject('plugins.row.config', () => ctx.slots.register(
+					{ name: 'plugins.row.config', key: '@local/nuozi-pet#nuozi-pet', locale: SETTINGS_NS },
+					NuoziSettings,
 				));
 			},
 		};

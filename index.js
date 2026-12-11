@@ -11,15 +11,27 @@
 // idle when nothing happens, 握草 on errors/offline, and a hidden idle
 // easter egg (its content is a surprise — keep it out of docs and labels).
 
-import { readFile } from 'node:fs/promises'
-import { dirname, join, normalize, sep } from 'node:path'
+import { spawn } from 'node:child_process'
+import { access, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import z from '@deepseek-ai/schemastery'
 
 export const inject = ['webServer']
+
+export const Config = z.object({
+  scale: z.any(),
+  dadChance: z.any(),
+  dadCheckIntervalMs: z.any(),
+  errorHoldMs: z.any(),
+  mode: z.union([z.const('dsh'), z.const('desktop')]).default('dsh').volatile(),
+})
 
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
 const ASSET_DIR = join(PLUGIN_DIR, 'assets')
 const STATE_PATH = '/nuozi-pet/state'
+const MODE_PATH = '/nuozi-pet/mode'
 const ASSETS_PREFIX = '/nuozi-pet/assets'
 
 const ASSET_FILES = new Set([
@@ -39,6 +51,49 @@ const COMMAND_TOOLS = new Set([
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 
+export const normalizeMode = (value) => value === 'desktop' ? 'desktop' : 'dsh'
+
+export const modeFromConfig = (config) => {
+  const value = config?.mode
+  return normalizeMode(value && typeof value.get === 'function' ? value.get() : value)
+}
+
+/** Resolve the optional Electron runtime without importing it into the host. */
+export async function findElectron(pluginDir = PLUGIN_DIR) {
+  const override = process.env.NUOZI_ELECTRON_PATH
+  if (override) {
+    await access(override)
+    return override
+  }
+  const root = join(pluginDir, 'node_modules', 'electron')
+  const candidates = []
+  try {
+    const pointer = (await readFile(join(root, 'path.txt'), 'utf8')).trim()
+    if (pointer) candidates.push(resolve(root, pointer), resolve(root, 'dist', pointer), resolve(root, 'dist', basename(pointer)))
+  } catch {
+    // The pointer is absent in some packaged layouts; try the usual dist path.
+  }
+  candidates.push(join(root, 'dist', process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron'))
+  for (const candidate of candidates) {
+    try {
+      await access(candidate)
+      return candidate
+    } catch {
+      // Try the next supported layout.
+    }
+  }
+  throw new Error('electron-not-installed')
+}
+
+const readJsonBody = async (request) => {
+  let body = ''
+  for await (const chunk of request) {
+    body += chunk
+    if (body.length > 65536) throw new Error('request body too large')
+  }
+  return JSON.parse(body || '{}')
+}
+
 export function apply(ctx, config = {}) {
   const cfg = {
     scale: clamp(Number(config.scale ?? 0.55) || 0.55, 0.3, 1.2),
@@ -46,6 +101,14 @@ export function apply(ctx, config = {}) {
     dadCheckIntervalMs: clamp(Number(config.dadCheckIntervalMs ?? 30000) || 30000, 8000, 600000),
     errorHoldMs: clamp(Number(config.errorHoldMs ?? 3200) || 3200, 800, 20000),
   }
+
+  // ---- desktop carrier lifecycle -----------------------------------------
+
+  let desiredMode = modeFromConfig(config)
+  let carrier = null
+  let carrierQueue = Promise.resolve()
+  let disposed = false
+  let desktopError = null
 
   // ---- pet work-state machine -------------------------------------------
 
@@ -60,6 +123,108 @@ export function apply(ctx, config = {}) {
   let rev = 0
 
   const touch = () => { rev += 1 }
+
+  const startCarrier = async () => {
+    if (carrier) return
+    let executable
+    try {
+      executable = await findElectron()
+    } catch {
+      desktopError = 'electron-not-installed'
+      touch()
+      return
+    }
+    if (disposed || desiredMode !== 'desktop') return
+    let origin
+    try {
+      origin = ctx.webServer.getOrigin()
+    } catch {
+      desktopError = 'host-origin-unavailable'
+      touch()
+      return
+    }
+    const env = {
+      ...process.env,
+      NUOZI_DSH_BASE: origin,
+      NUOZI_MODE_CONTROL: '1',
+      NUOZI_DEBUG_LOG: process.env.NUOZI_DEBUG_LOG || join(tmpdir(), 'nuozi-desktop-pet.log'),
+    }
+    delete env.ELECTRON_RUN_AS_NODE
+    try {
+      const child = spawn(executable, [join(PLUGIN_DIR, 'desktop', 'main.js')], {
+        cwd: PLUGIN_DIR,
+        env,
+        stdio: 'ignore',
+        windowsHide: true,
+      })
+      carrier = child
+      desktopError = null
+      touch()
+      child.once('error', (error) => {
+        if (carrier === child) carrier = null
+        desktopError = `desktop-spawn-failed: ${error.message}`
+        touch()
+      })
+      child.once('exit', (code, signal) => {
+        if (carrier === child) carrier = null
+        if (!disposed && desiredMode === 'desktop') desktopError = `desktop-exited: ${code ?? signal}`
+        touch()
+      })
+    } catch (error) {
+      desktopError = `desktop-spawn-failed: ${error.message}`
+      touch()
+    }
+  }
+
+  const stopCarrier = async () => {
+    const child = carrier
+    if (!child) return
+    carrier = null
+    desktopError = null
+    touch()
+    if (child.exitCode !== null || child.signalCode !== null) return
+    await new Promise((resolveExit) => {
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolveExit()
+      }
+      const timer = setTimeout(finish, 3000)
+      child.once('exit', finish)
+      try {
+        child.kill()
+      } catch {
+        finish()
+      }
+    })
+  }
+
+  const reconcileCarrier = () => {
+    carrierQueue = carrierQueue.then(async () => {
+      if (disposed) return
+      if (desiredMode === 'desktop') await startCarrier()
+      else await stopCarrier()
+    }).catch((error) => {
+      desktopError = `desktop-lifecycle-failed: ${error.message}`
+      touch()
+    })
+    return carrierQueue
+  }
+
+  ctx.on('loader/volatile-update', (paths) => {
+    if (!paths.some((path) => path[0] === 'mode')) return
+    desiredMode = modeFromConfig(config)
+    touch()
+    void reconcileCarrier()
+  })
+
+  ctx.effect(() => () => {
+    disposed = true
+    desiredMode = 'dsh'
+    void stopCarrier()
+  }, 'nuozi-pet: desktop carrier lifecycle')
 
   const pulseError = (kind, detail) => {
     const text = typeof detail === 'string' ? detail.slice(0, 160) : ''
@@ -76,7 +241,12 @@ export function apply(ctx, config = {}) {
     waiting: waitingOpen.size > 0,
     error: lastError,
     userAt: lastUserAt,
-    cfg,
+    cfg: {
+      ...cfg,
+      mode: desiredMode,
+      desktopReady: !!carrier && !carrier.killed && carrier.exitCode === null,
+      desktopError,
+    },
   })
 
   // Agent lifecycle: idle ⇄ running.
@@ -168,8 +338,8 @@ export function apply(ctx, config = {}) {
 
   // ---- HTTP surface ------------------------------------------------------
 
-  const serveJson = (response, body) => {
-    response.statusCode = 200
+  const serveJson = (response, body, status = 200) => {
+    response.statusCode = status
     response.setHeader('content-type', 'application/json; charset=utf-8')
     response.setHeader('cache-control', 'no-store')
     response.end(JSON.stringify(body))
@@ -187,6 +357,44 @@ export function apply(ctx, config = {}) {
       serveJson(response, snapshot())
     },
   }), 'nuozi-pet: state route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: MODE_PATH,
+    async handler(request, response) {
+      if (request.method !== 'POST') {
+        response.statusCode = 405
+        response.end()
+        return
+      }
+      let body
+      try {
+        body = await readJsonBody(request)
+      } catch {
+        serveJson(response, { ok: false, error: 'invalid-json' }, 400)
+        return
+      }
+      if (body.mode !== 'dsh' && body.mode !== 'desktop') {
+        serveJson(response, { ok: false, error: 'invalid-mode' }, 400)
+        return
+      }
+      const settings = typeof ctx.get === 'function' ? ctx.get('settings') : undefined
+      if (!settings) {
+        serveJson(response, { ok: false, error: 'settings-unavailable' }, 503)
+        return
+      }
+      try {
+        const descriptor = settings.describe().find((item) => item.ns === 'nuozi-pet')
+        await settings.update('nuozi-pet', { mode: body.mode }, descriptor?.revision)
+        desiredMode = body.mode
+        touch()
+        if (body.mode === 'desktop') void reconcileCarrier()
+        serveJson(response, { ok: true, mode: body.mode })
+      } catch (error) {
+        serveJson(response, { ok: false, error: error?.message ?? 'mode-update-failed' }, 500)
+      }
+    },
+  }), 'nuozi-pet: mode route')
 
   const assetCache = new Map() // name → { body: Buffer, etag: string }
 
@@ -235,4 +443,6 @@ export function apply(ctx, config = {}) {
       }
     },
   }), 'nuozi-pet: assets route')
+
+  void reconcileCarrier()
 }

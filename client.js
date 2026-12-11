@@ -743,16 +743,19 @@ window.__ModuleLoader__.load({
 			// ---- the action-state machine tick --------------------------------
 			React.useEffect(() => {
 				const tick = () => {
-					if (document.hidden || !spriteRef.current) return;
-					const now = clock.now();
-					const wallNow = Date.now();
 					const host = hostRef.current;
-					const hostNow = Number.isFinite(host?.now)
-						? host.now + Math.max(0, wallNow - (host.receivedAt ?? wallNow)) : wallNow;
+					// Mode changes must be consumed even while the overlay is unmounted.
+					// Otherwise desktop -> DSH leaves desktopReady stuck true and the pet
+					// never renders again because spriteRef is null.
 					if (host?.cfg && ['scale', 'dadChance', 'dadCheckIntervalMs', 'errorHoldMs', 'mode', 'desktopReady', 'desktopError'].some(
 						(key) => host.cfg[key] !== undefined && host.cfg[key] !== cfg[key])) {
 						setCfg((prev) => ({ ...prev, ...host.cfg }));
 					}
+					if (document.hidden || !spriteRef.current) return;
+					const now = clock.now();
+					const wallNow = Date.now();
+					const hostNow = Number.isFinite(host?.now)
+						? host.now + Math.max(0, wallNow - (host.receivedAt ?? wallNow)) : wallNow;
 					const errorHold = host?.cfg?.errorHoldMs ?? cfg.errorHoldMs;
 					let m = machineRef.current;
 

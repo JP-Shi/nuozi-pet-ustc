@@ -509,6 +509,7 @@ function hookRenderer() {
         props.ref.current = node;
       }
       node.props = props;
+      node.__ref = props.ref;
       Object.assign(node.style, props.style);
       if (props['data-mode'] !== undefined) node.dataset.mode = props['data-mode'];
       nodes.set(props.className, node);
@@ -517,7 +518,13 @@ function hookRenderer() {
   }
   function render() {
     cursor = 0; commits = [];
-    commit(Component());
+    const tree = Component();
+    if (!tree) {
+      for (const node of nodes.values()) if (node.__ref) node.__ref.current = null;
+      nodes.clear();
+    } else {
+      commit(tree);
+    }
     for (const kind of ['layout', 'passive']) {
       for (const entry of commits) if (entry.kind === kind) entry.run();
     }
@@ -644,4 +651,14 @@ test('a stale host snapshot does not repeatedly greet the same user message', as
   assert.equal(h.snapshot().mode, 'idle', 'the initial two-cycle greeting finishes');
   await h.advance(2200);
   assert.equal(h.frames.filter((frame) => frame.time >= 2000 && frame.mode === 'waving').length, 0);
+});
+
+test('returning from desktop mode restores the in-window pet', async (t) => {
+  const h = await mountedPet(); t.after(h.stop);
+  await h.host({ cfg: { mode: 'desktop', desktopReady: true, desktopError: null } });
+  await h.timers.advance(150); await flush();
+  assert.equal(h.stage(), undefined, 'the overlay unmounts while the desktop carrier is ready');
+  await h.host({ cfg: { mode: 'dsh', desktopReady: false, desktopError: null } });
+  await h.timers.advance(150); await flush();
+  assert.ok(h.stage() && h.sprite(), 'the overlay renders again after switching back');
 });

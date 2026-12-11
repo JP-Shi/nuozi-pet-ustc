@@ -1,6 +1,6 @@
 {
   "name": "@local/nuozi-pet",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "糯籽 desktop pet for DeepSeek Harness — links pet action states to DSH working state (idle / working / waiting / 握草 on errors)",
   "type": "module",

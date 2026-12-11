@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>糯籽 · v1.0.7 动作预览台</title>
+<style>
+  :root { --bg: #f4f7fb; --card: #fff; --ink: #1e293b; --muted: #64748b; --accent: #1d4ed8; --border: #e2e8f0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; align-items: center; padding: 28px 16px; }
+  .panel { width: 100%; max-width: 760px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 24px; box-shadow: 0 8px 24px rgba(15,23,42,.06); }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  p.sub { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+  .stage-box { position: relative; height: 280px; border-radius: 12px; background: linear-gradient(180deg, #eef4ff 0%, #f8fafc 78%, #e2e8f0 78.5%, #f1f5f9 100%); border: 1px solid var(--border); overflow: hidden; margin-bottom: 18px; }
+  .pet-wrap { position: absolute; top: 0; left: 0; width: 138.24px; height: 149.76px; transform-origin: bottom center; will-change: transform; cursor: pointer; }
+  .pet-sprite { position: absolute; bottom: 0; left: 50%; width: 192px; height: 208px; background-repeat: no-repeat; transform-origin: bottom center; will-change: transform; filter: drop-shadow(0 6px 10px rgba(0,0,0,.16)); }
+  .pet-bubble { position: absolute; left: 55%; bottom: 92%; z-index: 1; padding: 4px 9px; border: 2px solid #2c3e66; border-radius: 10px; background: #fff; color: #333; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .pet-wrap[data-mode="dad"] .pet-bubble { left: 50%; bottom: calc(100% + 8px); translate: -50% 0; transform-origin: 50% 100%; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { border: 1px solid var(--border); background: #fff; color: var(--ink); padding: 7px 13px; border-radius: 8px; font-size: 13px; cursor: pointer; transition: .15s; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .meta { margin-top: 14px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="panel">
+  <h1>糯籽 · 动作衔接与流畅度预览台</h1>
+  <p class="sub">点击按钮切换动作，或点击/双击糯籽测试招手与跳跃。与插件共用播放器，宿主状态由按钮模拟；保留同目录的 <code>client.js</code> 和 <code>assets</code> 即可离线打开。</p>
+  <div class="stage-box" id="stageBox">
+    <div class="pet-wrap" id="petWrap" title="点击招手 · 双击跳跃" role="button" tabindex="0" aria-label="糯籽，点击招手，双击跳跃" hidden>
+      <div class="pet-bubble" id="petBubble" style="display:none" aria-live="polite"></div>
+      <div class="pet-sprite" id="petSprite"></div>
+    </div>
+  </div>
+  <div class="controls" id="controls"></div>
+  <div class="meta">
+    <span id="statusText" role="status">正在准备素材…</span>
+    <span>共用插件播放器 · 8帧图集 · v1.0.7</span>
+  </div>
+</div>
+<p class="sub" style="margin-top:12px">原作与素材：<a href="https://github.com/JP-Shi" target="_blank" rel="noopener noreferrer">@JP-Shi</a></p>
+<script>
+window.__ModuleLoader__ = { load(definition) {
+  window.NuoziPreviewModule = definition.factory((name) => {
+    if (name !== 'react') throw new Error('预览不支持依赖：' + name);
+    return { createElement() {} };
+  });
+} };
+</script>
+<script src="client.js"></script>
+<script>
+(async () => {
+  const sprite = document.getElementById('petSprite');
+  const wrap = document.getElementById('petWrap');
+  const bubble = document.getElementById('petBubble');
+  const box = document.getElementById('stageBox');
+  const controls = document.getElementById('controls');
+  const statusText = document.getElementById('statusText');
+  try {
+    const motion = window.NuoziPreviewModule?.motion;
+    if (!motion?.startPlayer) throw new Error('请使用本修复版的 client.js。');
+    const { LOOP, loopTotalMs, buildLookSweep, createClock, startPlayer, preloadAssets,
+      ASSET_VERSION, GRASS_MS, DAD_SEQ_MS, DAD_HOLD_MS } = motion;
+    const SCALE = 0.72, petW = 192 * SCALE, petH = 208 * SCALE;
+    const assetURL = (name) => './assets/' + name + '?v=' + ASSET_VERSION;
+    const images = await preloadAssets(assetURL);
+    const available = new Set(images.map((entry) => entry.name));
+    const clock = createClock();
+    const center = () => ({ x: Math.max(4, (box.clientWidth - petW) / 2), y: Math.max(4, box.clientHeight - 26 - petH) });
+    const posRef = { current: center() };
+    const machineRef = { current: { phase: 'idle', until: 0, data: { base: 'idle', started: clock.now(), previewName: 'idle' } } };
+    const slotsRef = { current: {} };
+    let base = 'idle', baseName = 'idle', clickTimer = 0, nextAfterJump = null;
+    const definitions = {
+      idle:         { label: '待机呼吸 (idle)', phase: 'idle', base: true },
+      runningRight: { label: '向右踱步', phase: 'walk', direction: 1 },
+      runningLeft:  { label: '向左踱步', phase: 'walk', direction: -1 },
+      waving:       { label: '招手互动 (8帧)', phase: 'waving', clip: 'waving' },
+      jumping:      { label: '跳跃 (8帧)', phase: 'jumping', clip: 'jumping' },
+      failed:       { label: '失意坍塌 (failed)', phase: 'error', onlyFailed: true },
+      waiting:      { label: '站立等待', phase: 'waiting', base: true },
+      running:      { label: '工作小剧场 (8帧)', phase: 'busy', clip: 'running' },
+      review:       { label: '思考审阅 (8帧)', phase: 'working', base: true },
+      lookSweep:    { label: '张望与回正', phase: 'look' },
+      error:        { label: '握草与恢复', phase: 'error' },
+      dad:          { label: '彩蛋', phase: 'dad' },
+    };
+    const buttons = new Map();
+    function selectButton(name) {
+      for (const [key, button] of buttons) button.classList.toggle('active', key === name);
+      statusText.textContent = '当前状态: ' + definitions[name].label;
+    }
+    function startState(name) {
+      const definition = definitions[name];
+      if (!definition) return;
+      const now = clock.now();
+      if (definition.base) { base = definition.phase; baseName = name; }
+      const current = machineRef.current;
+      if (current.phase === 'jumping' && now < current.until) {
+        if (name === 'jumping') current.data.queuedJump = true;
+        else if (!definition.base) nextAfterJump = name;
+        return;
+      }
+      let duration = 0;
+      const data = { base, started: now, previewName: name };
+      if (definition.clip) duration = loopTotalMs(LOOP[definition.clip]) * (name === 'running' ? 2 : 1);
+      if (definition.phase === 'look') {
+        data.sweep = buildLookSweep(750 + Math.random() * 600);
+        duration = data.sweep.totalMs;
+      } else if (definition.phase === 'dad') {
+        duration = DAD_SEQ_MS + DAD_HOLD_MS;
+      } else if (definition.phase === 'error') {
+        const skipGrass = definition.onlyFailed || !available.has('grass.png');
+        data.errAt = Date.now();
+        data.started = now - (skipGrass ? GRASS_MS : 0);
+        data.failAt = skipGrass ? now : now + GRASS_MS;
+        duration = skipGrass ? loopTotalMs(LOOP.failed) : Math.max(3700, GRASS_MS + loopTotalMs(LOOP.failed));
+      }
+      machineRef.current = { phase: definition.phase, until: duration ? now + duration : 0, data,
+        ...(definition.direction ? { direction: definition.direction, speed: 62 } : {}) };
+      selectButton(name);
+    }
+    for (const [name, definition] of Object.entries(definitions)) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.textContent = definition.label; button.dataset.k = name;
+      button.onclick = () => { clearTimeout(clickTimer); startState(name); };
+      if (name === 'dad' && !Array.from({ length: 6 }, (_, i) => 'dad-' + i + '.png').every((file) => available.has(file))) {
+        button.disabled = true; button.title = '彩蛋图片未全部加载。';
+      }
+      buttons.set(name, button); controls.appendChild(button);
+    }
+    const place = () => {
+      const position = posRef.current;
+      position.x = Math.max(4, Math.min(position.x, Math.max(4, box.clientWidth - petW - 4)));
+      position.y = Math.max(4, box.clientHeight - 26 - petH);
+      wrap.style.transform = 'translate3d(' + position.x.toFixed(2) + 'px,' + position.y.toFixed(2) + 'px,0)';
+    };
+    wrap.style.width = petW + 'px'; wrap.style.height = petH + 'px'; place();
+    wrap.hidden = false;
+    startState('idle');
+    const stop = startPlayer({
+      spriteRef: { current: sprite }, stageRef: { current: wrap }, machineRef, posRef, slotsRef,
+      scale: SCALE, petW, petH, clock, assetURL, assetsRef: { current: available },
+      setPaint({ mode, bubble: text }) {
+        bubble.textContent = text || ''; bubble.style.display = text ? '' : 'none';
+        wrap.dataset.mode = mode;
+        const name = machineRef.current.data.previewName;
+        statusText.textContent = '当前状态: ' + (definitions[name]?.label || mode);
+      },
+      onFrame({ now, dt }) {
+        const current = machineRef.current;
+        if (current.until && now >= current.until) {
+          const queuedJump = current.phase === 'jumping' && current.data.queuedJump;
+          machineRef.current = { phase: base, until: 0, data: { base, started: now, previewName: baseName } };
+          const next = nextAfterJump; nextAfterJump = null;
+          startState(next || (queuedJump ? 'jumping' : baseName));
+        }
+        const next = machineRef.current;
+        if (next.phase === 'walk') {
+          const left = 20, right = Math.max(left, box.clientWidth - petW - 20);
+          if (posRef.current.x >= right) { posRef.current.x = right; next.direction = -1; next.data.previewName = 'runningLeft'; selectButton('runningLeft'); }
+          if (posRef.current.x <= left) { posRef.current.x = left; next.direction = 1; next.data.previewName = 'runningRight'; selectButton('runningRight'); }
+        } else {
+          const home = center();
+          posRef.current.x += (home.x - posRef.current.x) * Math.min(1, dt * 6);
+          place();
+        }
+      },
+    });
+    wrap.onclick = () => { clearTimeout(clickTimer); clickTimer = setTimeout(() => startState('waving'), 250); };
+    wrap.ondblclick = (event) => { event.preventDefault(); clearTimeout(clickTimer); startState('jumping'); };
+    wrap.onkeydown = (event) => {
+      if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); startState('waving'); }
+    };
+    window.addEventListener('resize', place);
+    window.addEventListener('blur', () => clearTimeout(clickTimer));
+    // Preview diagnostics only; all sprite sampling and transforms live in client.js.
+    window.NuoziPreview = { clock, machineRef, posRef, images, startState, stop };
+  } catch (error) {
+    statusText.textContent = '无法开始预览：' + error.message;
+    console.error(error);
+  }
+})();
+</script>
+</body>
+</html>

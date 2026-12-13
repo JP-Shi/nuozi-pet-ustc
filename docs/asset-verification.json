@@ -1,0 +1,196 @@
+{
+  "version": "1.0.9",
+  "assetVersion": "28762a40cb97",
+  "atlasSize": [
+    1536,
+    2288
+  ],
+  "rowSize": [
+    1536,
+    208
+  ],
+  "cellSize": [
+    192,
+    208
+  ],
+  "changedRows": [
+    2
+  ],
+  "pixelIdenticalOtherRows": [
+    0,
+    1,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "otherAssetFilesByteIdentical": true,
+  "runtimeChange": "asset cache version only; production animation logic unchanged from1.0.8",
+  "newAtlasSha256": "fe80b329e81c25d7a718c2883fa71026203dfe2cfc5e83477b1cd5fe1c0fbdcd",
+  "leftRowSha256": "481a7ec165fcd7b76996ffd0ffea3d455e840c0bb3f518d4686bae9b20e246c3",
+  "commonNormalizationAffine": [
+    1.4114898729541205,
+    0.0,
+    1.2611633663450732,
+    0.0,
+    1.4114898729541205,
+    216.76122064724095
+  ],
+  "sourceTileStartsX": [
+    0,
+    272,
+    543,
+    814,
+    1086,
+    1358,
+    1629,
+    1900
+  ],
+  "sourceTileWidth": 272,
+  "normalization": "Shared scale and vertical origin for8frames; integer horizontal head registration only. No foot-baseline equalization.",
+  "horizontalRegistration": {
+    "method": "Match isolated large-eye centroid to corresponding approved right frame; rounded integer offset",
+    "offsets": [
+      -2,
+      -1,
+      -3,
+      -4,
+      2,
+      0,
+      4,
+      3
+    ]
+  },
+  "frames": [
+    {
+      "frame": 1,
+      "horizontalShiftPx": -2,
+      "verticalShiftPx": 0,
+      "bboxAlpha32": [
+        29,
+        19,
+        170,
+        199
+      ],
+      "silhouetteIoU": 0.9409,
+      "lowerLegSilhouetteIoU": 0.9392
+    },
+    {
+      "frame": 2,
+      "horizontalShiftPx": -1,
+      "verticalShiftPx": 0,
+      "bboxAlpha32": [
+        28,
+        17,
+        171,
+        195
+      ],
+      "silhouetteIoU": 0.9486,
+      "lowerLegSilhouetteIoU": 0.941
+    },
+    {
+      "frame": 3,
+      "horizontalShiftPx": -3,
+      "verticalShiftPx": 0,
+      "bboxAlpha32": [
+        31,
+        6,
+        168,
+        189
+      ],
+      "silhouetteIoU": 0.9348,
+      "lowerLegSilhouetteIoU": 0.8903
+    },
+    {
+      "frame": 4,
+      "horizontalShiftPx": -4,
+      "verticalShiftPx": 0,
+      "bboxAlpha32": [
+        29,
+        8,
+        169,
+        181
+      ],
+      "silhouetteIoU": 0.9297,
+      "lowerLegSilhouetteIoU": 0.8529
+    },
+    {
+      "frame": 5,
+      "horizontalShiftPx": 2,
+      "verticalShiftPx": 0,
+      "bboxAlpha32": [
+        27,
+        21,
+        173,
+        201
+      ],
+      "silhouetteIoU": 0.935,
+      "lowerLegSilhouetteIoU": 0.9282
+    },
+    {
+      "frame": 6,
+      "horizontalShiftPx": 0,
+      "verticalShiftPx": 0,
+      "bboxAlpha32": [
+        31,
+        18,
+        171,
+        197
+      ],
+      "silhouetteIoU": 0.9298,
+      "lowerLegSilhouetteIoU": 0.9039
+    },
+    {
+      "frame": 7,
+      "horizontalShiftPx": 4,
+      "verticalShiftPx": 0,
+      "bboxAlpha32": [
+        29,
+        6,
+        173,
+        189
+      ],
+      "silhouetteIoU": 0.9348,
+      "lowerLegSilhouetteIoU": 0.8646
+    },
+    {
+      "frame": 8,
+      "horizontalShiftPx": 3,
+      "verticalShiftPx": 0,
+      "bboxAlpha32": [
+        25,
+        2,
+        170,
+        184
+      ],
+      "silhouetteIoU": 0.9027,
+      "lowerLegSilhouetteIoU": 0.8926
+    }
+  ],
+  "silhouetteMetricNote": "Read-only alpha>=32 coordinate comparison to direction-corresponding right; y>=150 for lower legs. Not a substitute for anatomy, text or playback review.",
+  "verificationScope": "Static frame visual review and simulated DOM checks; no live browser or DSH session",
+  "checks": {
+    "nodeRuntimeTests": {
+      "passed": 24,
+      "failed": 0
+    },
+    "projectMotionPreviewSmoke": "passed",
+    "standaloneMotionPreviewSmoke": "passed",
+    "projectComparisonSmoke": "passed",
+    "standaloneComparisonSmoke": "passed",
+    "inlineScriptSyntax": "6 passed",
+    "comparisonControls": [
+      "synchronized8frames95ms",
+      "pause",
+      "nextframe",
+      "half-speed",
+      "hiddenresume",
+      "singleRAF",
+      "nohostpolling"
+    ]
+  }
+}

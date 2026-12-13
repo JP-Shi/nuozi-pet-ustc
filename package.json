@@ -1,6 +1,6 @@
 {
   "name": "@local/nuozi-pet",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "description": "糯籽 desktop pet for DeepSeek Harness — links pet action states to DSH working state (idle / working / waiting / 握草 on errors)",
   "type": "module",
@@ -28,9 +28,12 @@
     "README.md",
     "CHANGELOG.md",
     "preview.html",
+    "comparison.html",
     "desktop",
     "tests",
-    "LICENSE"
+    "LICENSE",
+    "source-assets",
+    "docs"
   ],
   "scripts": {
     "test": "node --test tests/runtime.test.mjs",

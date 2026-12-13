@@ -17,7 +17,7 @@
 //   (Ready)   a finished turn returns straight to idle — the think/inspect
 //             row belongs to working now, so free time never fakes thinking
 //   waving    user sent a message / pet was patted (8-frame wave cycle)
-//   jumping   pet was double-clicked (8-frame physics jump + parabolic lift)
+//   jumping   pet was double-clicked (8-frame jump + smooth vertical lift)
 //   drag      held by the user — run loop matching the drag direction
 //   error     offline / command error (Blocked-ish) — 握草 instant keypose,
 //             then the failed collapse played once, held on its last frame
@@ -55,8 +55,8 @@ window.__ModuleLoader__.load({
 				durations: [210, 220, 220, 210, 320, 160, 170, 220],
 			},
 			runningRight: { row: ROW.runningRight, frames: 8, ms: 95 },
-			// Use the same alternating gait in both directions.
-			runningLeft: { row: ROW.runningRight, frames: 8, ms: 95, mirror: true },
+			// Independent left-facing poses keep the scarf lettering readable.
+			runningLeft: { row: ROW.runningLeft, frames: 8, ms: 95 },
 			waving: {
 				row: ROW.waving, frames: 8,
 				durations: [90, 95, 120, 125, 125, 115, 100, 110],
@@ -153,7 +153,7 @@ window.__ModuleLoader__.load({
 		}
 
 		const STATE_URL = '/nuozi-pet/state';
-		const ASSET_VERSION = '571db6caba39';
+		const ASSET_VERSION = '28762a40cb97';
 		const ASSET = (name) => `/nuozi-pet/assets/${name}?v=${ASSET_VERSION}`;
 		const POS_KEY = 'nuozi-pet:pos';
 		const PRELOAD_ASSETS = [
@@ -517,12 +517,10 @@ window.__ModuleLoader__.load({
 					}
 
 					let jumpLiftPx = 0;
-					let mirror = 1;
 					if (d.kind === 'frame') {
 						el.style.backgroundPosition = `${-d.col * CELL_W}px ${-d.row * CELL_H}px`;
 					} else {
 						const loop = LOOP[d.anim];
-						mirror = loop.mirror ? -1 : 1;
 						const elapsed = Math.max(0, now - animStart);
 						const oneShot = d.anim === 'jumping';
 						// The state tick can trail the last frame by up to 100 ms.
@@ -531,16 +529,20 @@ window.__ModuleLoader__.load({
 						const frame = finished ? loop.frames - 1 : sampleFrame(loop, elapsed, oneShot);
 						el.style.backgroundPosition = `${-frame * CELL_W}px ${-loop.row * CELL_H}px`;
 
-						// Smooth parabolic vertical lift synced to jumping air frames (F2..F5)
+						// Smooth vertical lift synced to jumping air frames (F2..F5).
 						if (d.anim === 'jumping' && !reducedMotion()) {
 							const tNorm = clamp((elapsed - 180) / 380, 0, 1);
 							if (tNorm > 0 && tNorm < 1) {
-								jumpLiftPx = -Math.sin(tNorm * Math.PI) * 18 * scale;
+								const top = posRef.current?.y;
+								const maxLift = Number.isFinite(top)
+									? Math.min(54 * scale, Math.max(0, top - 4))
+									: 54 * scale;
+								jumpLiftPx = -Math.sin(tNorm * Math.PI) * maxLift;
 							}
 						}
 					}
 
-					el.style.transform = `translate3d(-50%, ${jumpLiftPx.toFixed(2)}px, 0) scale(${(scale * sx * mirror).toFixed(4)}, ${(scale * sy).toFixed(4)})`;
+					el.style.transform = `translate3d(-50%, ${jumpLiftPx.toFixed(2)}px, 0) scale(${(scale * sx).toFixed(4)}, ${(scale * sy).toFixed(4)})`;
 				};
 
 				const resetClock = () => clock.reset();

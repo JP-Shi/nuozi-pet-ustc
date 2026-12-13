@@ -152,8 +152,9 @@ test('the desktop carrier shares the production atlas vocabulary and frame sampl
   assert.equal(vocabulary.cellH, 208);
   assert.equal(vocabulary.atlasW, 1536);
   assert.equal(vocabulary.atlasH, 2288);
-  assert.equal(vocabulary.loop.runningLeft.mirror, true);
-  assert.equal(vocabulary.loop.runningLeft.row, vocabulary.loop.runningRight.row);
+  assert.equal(vocabulary.loop.runningLeft.mirror, undefined);
+  assert.equal(vocabulary.loop.runningLeft.row, 2);
+  assert.equal(vocabulary.loop.runningRight.row, 1);
   assert.equal(vocabulary.sampleFrame(vocabulary.loop.failed, 0, true), 0);
   assert.equal(vocabulary.sampleFrame(vocabulary.loop.failed, 10_000, true), 7);
   assert.equal(vocabulary.sampleFrame(vocabulary.loop.waving, vocabulary.loopTotalMs(vocabulary.loop.waving), false), 0);
@@ -268,10 +269,10 @@ function spriteTransform(h) {
   const transform = h.spriteRef.current.style.transform;
   const match = /^translate3d\(([^)]+)\) scale\(([-\d.]+), ([-\d.]+)\)$/.exec(transform);
   assert.ok(match, 'the production sprite has a complete translate and scale transform');
-  return { translate: match[1], x: Number(match[2]), y: Number(match[3]) };
+  return { translate: match[1], liftY: parseFloat(match[1].split(',')[1]), x: Number(match[2]), y: Number(match[3]) };
 }
 
-test('left and right walking use the same eight poses at 95 ms with only the horizontal scale reversed', (t) => {
+test('left and right walking use independent eight-frame rows at 95 ms without flipping either image', (t) => {
   const right = player(), left = player();
   t.after(right.stop); t.after(left.stop);
   for (const [h, direction] of [[right, 1], [left, -1]]) {
@@ -281,17 +282,17 @@ test('left and right walking use the same eight poses at 95 ms with only the hor
   for (let frame = 0; frame <= 8; frame++) {
     for (const h of [right, left]) h.advance(frame === 0 ? 47 : 95);
     assert.deepEqual(right.cell(), { row: 1, col: frame % 8 });
-    assert.deepEqual(left.cell(), right.cell(), 'left uses the identical gait frame, including the loop return');
+    assert.deepEqual(left.cell(), { row: 2, col: frame % 8 }, 'left uses its own gait row, including the loop return');
     const r = spriteTransform(right), l = spriteTransform(left);
-    assert.ok(r.x > 0 && l.x < 0);
-    assert.equal(l.x, -r.x, 'mirroring preserves horizontal size and transition easing');
-    assert.equal(l.y, r.y, 'mirroring preserves vertical size and transition easing');
-    assert.equal(l.translate, r.translate, 'mirroring preserves the sprite center and ground position');
+    assert.ok(r.x > 0 && l.x > 0, 'both rows preserve their drawn orientation and lettering');
+    assert.equal(l.x, r.x, 'both directions preserve horizontal size and transition easing');
+    assert.equal(l.y, r.y, 'both directions preserve vertical size and transition easing');
+    assert.equal(l.translate, r.translate, 'both directions retain the same center and ground position');
     assert.equal(left.stageRef.current.style.transform, right.stageRef.current.style.transform);
   }
 });
 
-test('walking, dragging, and both pacing states share the mirrored left gait and preserve travel direction', (t) => {
+test('walking, dragging, and both pacing states select independent directional rows and preserve travel direction', (t) => {
   for (const phase of ['walk', 'drag', 'working', 'waiting']) {
     const h = player(); t.after(h.stop);
     const data = phase === 'drag' ? { direction: -1 } : {};
@@ -301,8 +302,8 @@ test('walking, dragging, and both pacing states share the mirrored left gait and
     }
     h.machineRef.current = { phase, direction: -1, speed: 60, until: Infinity, data };
     h.advance(100);
-    assert.equal(h.cell().row, 1, phase + ' samples the right-running source row');
-    assert.ok(spriteTransform(h).x < 0, phase + ' faces left');
+    assert.equal(h.cell().row, 2, phase + ' samples the independent left-facing row');
+    assert.ok(spriteTransform(h).x > 0, phase + ' preserves the left-facing drawing');
     if (phase === 'drag') assert.equal(h.posRef.current.x, 400, 'the painter does not move a held pet');
     else assert.ok(h.posRef.current.x < 400, phase + ' still travels left');
     const beforeTurn = h.posRef.current.x;
@@ -311,29 +312,73 @@ test('walking, dragging, and both pacing states share the mirrored left gait and
     else h.machineRef.current.direction = 1;
     h.advance(32);
     assert.equal(h.cell().row, 1);
-    assert.ok(spriteTransform(h).x > 0, phase + ' returns to the normal orientation when turning right');
+    assert.ok(spriteTransform(h).x > 0, phase + ' preserves the right-facing drawing after turning');
     if (phase !== 'drag') assert.ok(h.posRef.current.x > beforeTurn, phase + ' travels right after turning');
   }
 });
 
-test('leaving the mirrored left gait restores normal orientation for idle, look, and independent images', (t) => {
+test('leaving the independent left gait selects the next action without flipping its image', (t) => {
   const h = player(); t.after(h.stop);
   for (const phase of ['idle', 'look', 'error', 'dad']) {
     h.machineRef.current = { phase: 'walk', direction: -1, speed: 0, until: Infinity, data: {} };
     h.advance(16);
-    assert.ok(spriteTransform(h).x < 0, 'the preceding left gait is mirrored');
+    assert.equal(h.cell().row, 2, 'the preceding gait uses the independent left row');
+    assert.ok(spriteTransform(h).x > 0, 'the preceding left gait is not mirrored');
     const started = h.clock.now();
     const data = { started, failAt: started + h.motion.GRASS_MS };
     if (phase === 'look') data.sweep = h.motion.buildLookSweep(800);
     h.machineRef.current = { phase, until: started + 5000, data };
     h.advance(16);
-    assert.ok(spriteTransform(h).x > 0, phase + ' does not inherit the previous mirror');
+    assert.ok(spriteTransform(h).x > 0, phase + ' retains its drawn orientation');
     assert.ok(spriteTransform(h).y > 0);
     if (phase === 'idle') assert.equal(h.cell().row, 0);
     if (phase === 'look') assert.ok(h.cell().row === 9 || h.cell().row === 10);
     if (phase === 'error') assert.match(h.spriteRef.current.dataset.show, /grass\.png/);
     if (phase === 'dad') assert.match(h.spriteRef.current.dataset.show, /dad-0\.png/);
   }
+});
+
+test('the jump visibly rises 29.7px at default scale and lands within the existing 760ms cycle', (t) => {
+  const h = player('jumping'); t.after(h.stop);
+  const check = (advance, expectedY, col) => {
+    h.advance(advance);
+    assert.ok(Math.abs(spriteTransform(h).liftY - expectedY) < 0.011);
+    assert.deepEqual(h.cell(), { row: 4, col });
+  };
+  check(180, 0, 2);
+  check(95, -29.7 / Math.sqrt(2), 3);
+  check(95, -29.7, 4);
+  check(95, -29.7 / Math.sqrt(2), 4);
+  check(95, 0, 6);
+  check(200, 0, 7);
+});
+
+test('jump height follows display scale and respects the top viewport margin', (t) => {
+  const scaled = player('jumping', { scale: 0.72, petW: 192 * 0.72, petH: 208 * 0.72 });
+  t.after(scaled.stop);
+  scaled.advance(370);
+  assert.equal(spriteTransform(scaled).liftY, -38.88);
+
+  for (const [top, expectedLift] of [[12, -8], [4, 0]]) {
+    const h = player('jumping'); t.after(h.stop);
+    h.posRef.current.y = top;
+    h.advance(370);
+    assert.equal(spriteTransform(h).liftY, expectedLift);
+    assert.ok(top + spriteTransform(h).liftY >= 4, 'the sprite box stays inside the viewport');
+    h.advance(190);
+    assert.equal(spriteTransform(h).liftY, 0, 'limited jumps still finish the same landing');
+  }
+});
+
+test('reduced-motion preference keeps the new jump lift disabled while retaining jump poses', (t) => {
+  const h = player('jumping'); t.after(h.stop);
+  h.window.matchMedia = () => ({ matches: true });
+  h.advance(370);
+  assert.equal(spriteTransform(h).liftY, 0);
+  assert.deepEqual(h.cell(), { row: 4, col: 4 });
+  h.advance(390);
+  assert.equal(spriteTransform(h).liftY, 0);
+  assert.deepEqual(h.cell(), { row: 4, col: 7 });
 });
 
 test('all production animation rows stay within the valid eight-column atlas grid', (t) => {

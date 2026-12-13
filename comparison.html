@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>糯籽 · v1.0.9 左右小跑对比</title>
+<style>
+  :root { color-scheme: light; --ink: #1e293b; --muted: #64748b; --border: #dbe3ef; --accent: #1d4ed8; --pet-scale: 1; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 12px; background: #f4f7fb; color: var(--ink); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: clamp(12px, 3vw, 24px); border: 1px solid var(--border); border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(15,23,42,.05); }
+  h1 { margin: 0 0 6px; font-size: 21px; }
+  .intro { margin: 0 0 18px; color: var(--muted); }
+  .headings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); text-align: center; gap: 12px; }
+  h2 { margin: 0; font-size: 17px; }
+  .headings p { margin: 3px 0 12px; color: var(--muted); font-size: 12px; }
+  .stage { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); height: 270px; border: 1px solid var(--border); border-radius: 12px; background: linear-gradient(#eef4ff, #f8fafc); overflow: hidden; }
+  .stage::before { content: ""; position: absolute; top: 16px; bottom: 16px; left: 50%; border-left: 1px dashed #dbe3ef; }
+  .stage::after { content: ""; position: absolute; right: 14px; bottom: 28px; left: 14px; border-top: 1px solid #b7c5d9; pointer-events: none; }
+  .slot { position: relative; min-width: 0; }
+  .sprite { position: absolute; left: 50%; bottom: 28px; width: 192px; height: 208px; transform: translateX(-50%) scale(var(--pet-scale)); transform-origin: bottom center; background-repeat: no-repeat; background-size: 1536px 2288px; image-rendering: auto; }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  button, select { font: inherit; color: var(--ink); border: 1px solid var(--border); border-radius: 8px; background: #fff; min-height: 38px; padding: 6px 12px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled), select:hover:not(:disabled) { border-color: var(--accent); }
+  button:focus-visible, select:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+  button:disabled, select:disabled { cursor: default; opacity: .5; }
+  #playPause { background: var(--accent); color: #fff; border-color: var(--accent); min-width: 76px; }
+  .speed-label { display: flex; align-items: center; gap: 6px; margin-left: 2px; }
+  output { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .status { min-height: 22px; margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+  .footnote { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+  a { color: var(--accent); }
+  [hidden] { display: none !important; }
+  @media (max-width: 480px) {
+    :root { --pet-scale: .72; }
+    .stage { height: 215px; }
+    .headings p { min-height: 38px; }
+    output { flex-basis: 100%; margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>糯籽 · 左右小跑对比</h1>
+  <p class="intro">两侧同步显示对应帧。可暂停或逐帧查看抬腿、摆臂和身体起伏。</p>
+  <div class="headings">
+    <div><h2>向右小跑</h2><p>已确认的原动作</p></div>
+    <div><h2>向左小跑</h2><p>本次更新的独立素材</p></div>
+  </div>
+  <div class="stage" aria-label="同一比例、同一基线的左右小跑">
+    <div class="slot"><div id="rightSprite" class="sprite" role="img" aria-label="向右小跑的当前帧" hidden></div></div>
+    <div class="slot"><div id="leftSprite" class="sprite" role="img" aria-label="向左小跑的当前帧" hidden></div></div>
+  </div>
+  <div class="controls">
+    <button id="playPause" type="button" disabled>暂停</button>
+    <button id="nextFrame" type="button" disabled>下一帧</button>
+    <label class="speed-label" for="speed">速度
+      <select id="speed" disabled>
+        <option value="1">1×</option>
+        <option value="0.5">0.5×</option>
+      </select>
+    </label>
+    <output id="frameLabel" aria-live="off">第 1 / 8 帧</output>
+  </div>
+  <p id="status" class="status" role="status">正在准备素材…</p>
+  <p class="footnote">v1.0.9 · 保留同目录的 <code>client.js</code> 和 <code>assets</code> 即可离线打开。<br />原作与素材：<a href="https://github.com/JP-Shi" target="_blank" rel="noopener noreferrer">@JP-Shi</a></p>
+</main>
+<script>
+window.__ModuleLoader__ = { load(definition) {
+  window.NuoziPreviewModule = definition.factory((name) => {
+    if (name !== 'react') throw new Error('预览不支持依赖：' + name);
+    return { createElement() {} };
+  });
+} };
+</script>
+<script src="client.js"></script>
+<script>
+(async () => {
+  const rightSprite = document.getElementById('rightSprite');
+  const leftSprite = document.getElementById('leftSprite');
+  const playPause = document.getElementById('playPause');
+  const nextFrame = document.getElementById('nextFrame');
+  const speedSelect = document.getElementById('speed');
+  const frameLabel = document.getElementById('frameLabel');
+  const status = document.getElementById('status');
+
+  try {
+    const motion = window.NuoziPreviewModule?.motion;
+    if (!motion?.LOOP || !motion?.createClock || !motion?.preloadAssets) {
+      throw new Error('未能载入本版本的 client.js。');
+    }
+    const { LOOP, createClock, preloadAssets, ASSET_VERSION } = motion;
+    const right = LOOP.runningRight;
+    const left = LOOP.runningLeft;
+    if (!right || !left || right.row !== 1 || left.row !== 2 || left.mirror || right.mirror) {
+      throw new Error('左右动作需要分别使用图集第 1、2 行的独立素材。');
+    }
+    if (right.frames !== 8 || left.frames !== 8 || right.ms !== 95 || left.ms !== 95 ||
+        right.durations || left.durations) {
+      throw new Error('此对比页需要两侧均为 8 帧、每帧 95 毫秒。');
+    }
+    const frameMs = right.ms;
+    const frameCount = right.frames;
+    const cycleMs = frameMs * frameCount;
+    const assetURL = (name) => './assets/' + name + '?v=' + ASSET_VERSION;
+    const images = await preloadAssets(assetURL);
+    const atlas = images.find((entry) => entry.name === 'atlas.png')?.image;
+    if (!atlas || atlas.naturalWidth !== 1536 || atlas.naturalHeight !== 2288) {
+      throw new Error('图集尺寸应为 1536 × 2288。');
+    }
+    for (const sprite of [rightSprite, leftSprite]) {
+      sprite.style.backgroundImage = 'url("' + assetURL('atlas.png') + '")';
+      sprite.hidden = false;
+    }
+
+    // sampleFrame is not exported by all plugin versions. These two production
+    // loops are uniform; use their actual LOOP timing for the shared fallback.
+    const frameAt = typeof motion.sampleFrame === 'function'
+      ? (time) => motion.sampleFrame(right, time, false)
+      : (time) => Math.floor(time / frameMs) % frameCount;
+    const clock = createClock();
+    let elapsed = 0;
+    let speed = 1;
+    let playing = true;
+    let raf = 0;
+    let stopped = false;
+
+    function render() {
+      const frame = frameAt(elapsed);
+      rightSprite.style.backgroundPosition = (-frame * 192) + 'px ' + (-right.row * 208) + 'px';
+      leftSprite.style.backgroundPosition = (-frame * 192) + 'px ' + (-left.row * 208) + 'px';
+      frameLabel.textContent = '第 ' + (frame + 1) + ' / ' + frameCount + ' 帧';
+    }
+
+    function tick(timestamp) {
+      raf = 0;
+      if (stopped || !playing || document.hidden) { clock.reset(); return; }
+      elapsed = (elapsed + clock.advance(timestamp) * speed) % cycleMs;
+      render();
+      raf = requestAnimationFrame(tick);
+    }
+
+    function schedule() {
+      if (!stopped && playing && !document.hidden && !raf) {
+        clock.reset();
+        raf = requestAnimationFrame(tick);
+      }
+    }
+
+    function setPlaying(value) {
+      playing = value;
+      playPause.textContent = playing ? '暂停' : '播放';
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      clock.reset();
+      schedule();
+    }
+
+    playPause.onclick = () => setPlaying(!playing);
+    nextFrame.onclick = () => {
+      setPlaying(false);
+      elapsed = ((frameAt(elapsed) + 1) % frameCount) * frameMs;
+      render();
+    };
+    speedSelect.onchange = () => {
+      const value = Number(speedSelect.value);
+      speed = value === 0.5 ? 0.5 : 1;
+    };
+    const onVisibility = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      clock.reset();
+      schedule();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    const stop = () => {
+      stopped = true;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+    window.addEventListener('pagehide', stop, { once: true });
+
+    for (const control of [playPause, nextFrame, speedSelect]) control.disabled = false;
+    status.textContent = '两侧同步播放对应帧；1× 速度为每帧 ' + frameMs + ' 毫秒。';
+    render();
+    schedule();
+    // Read-only diagnostics for offline artifact verification.
+    window.NuoziComparison = {
+      get elapsed() { return elapsed; },
+      get frame() { return frameAt(elapsed); },
+      get playing() { return playing; },
+      get speed() { return speed; },
+      get rows() { return [right.row, left.row]; },
+      stop
+    };
+  } catch (error) {
+    status.textContent = '无法打开对比：' + (error?.message || String(error));
+  }
+})();
+</script>
+</body>
+</html>
+
